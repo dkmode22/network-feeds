@@ -17,6 +17,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES_FILE = ROOT / "sources.yml"
 OUTPUT_FILE = ROOT / "global.txt"
 MANUAL_FILE = ROOT / "manual_iocs.txt"
+# The approved manual list in the S5-Technology-Group copy of this repository. Changes there go
+# through a pull request with one approval, so one approval feeds both lists until the gateways
+# are repointed to the copy. If it cannot be fetched this build carries on with the local file.
+APPROVED_MANUAL_URL = "https://raw.githubusercontent.com/S5-Technology-Group/network-feeds/main/manual_iocs.txt"
 
 DOMAIN_RE = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.[A-Za-z0-9-]{1,63})+$")
 
@@ -92,20 +96,29 @@ def load_sources():
 def load_manual_entries():
     """Read manual_iocs.txt (one IP/CIDR or domain per line, '#' comments
     and blank lines ignored). Returns (manual_ips, manual_domains)."""
-    if not MANUAL_FILE.exists():
-        return [], []
+    raw_lines = []
+    if MANUAL_FILE.exists():
+        with open(MANUAL_FILE) as f:
+            raw_lines += f.read().splitlines()
+    approved = fetch(APPROVED_MANUAL_URL)
+    if approved:
+        print(f"Read {len(approved)} lines from the approved manual list in the copy")
+        raw_lines += approved
+    else:
+        print("  ! approved manual list in the copy not read; using the local file only", file=sys.stderr)
     manual_ips, manual_domains = [], []
-    with open(MANUAL_FILE) as f:
-        for raw_line in f:
-            line = raw_line.split("#")[0].strip()
-            if not line:
-                continue
-            if is_valid_ip_or_cidr(line):
+    for raw_line in raw_lines:
+        line = raw_line.split("#")[0].strip()
+        if not line:
+            continue
+        if is_valid_ip_or_cidr(line):
+            if line not in manual_ips:
                 manual_ips.append(line)
-            elif is_valid_domain(line):
+        elif is_valid_domain(line):
+            if line not in manual_domains:
                 manual_domains.append(line)
-            else:
-                print(f"  ! skipping unrecognized manual entry: {line!r}", file=sys.stderr)
+        else:
+            print(f"  ! skipping unrecognized manual entry: {line!r}", file=sys.stderr)
     return manual_ips, manual_domains
 
 
